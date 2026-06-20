@@ -340,6 +340,57 @@ compilation. For flush/capture alone, 7B parameters is usually sufficient.
 
 ---
 
+## ⚠️ CAUTION: Remote MCP Servers and SSE Transport
+
+If your project uses **remote MCP servers** (HTTP/SSE transport) — such as
+[Google Stitch](https://stitch.googleapis.com/mcp) — be aware that OpenCode has
+**well-documented, unresolved reliability issues** with this transport layer that
+directly impact this memory plugin.
+
+### The Problem
+
+Remote MCP connections using HTTP/SSE transport silently die after idle periods
+(typically 60–120 seconds). The connection status still shows "connected" while
+the underlying transport is dead. All subsequent MCP tool calls fail with
+"Not connected" errors. This means:
+
+- **The memory plugin's automatic capture stops working** when the connection dies,
+  because the agent can no longer call MCP tools (e.g., Stitch's screen generation).
+- There is no `onclose`/`onerror` handler in OpenCode to detect the death.
+- There is no automatic reconnection or heartbeat mechanism.
+- Manual restart of OpenCode is required to re-establish the connection.
+
+**Local (stdio) MCP servers do NOT have these issues** — they are process-local and
+don't experience idle connection timeouts.
+
+### Known GitHub Issues
+
+| Issue | Status | Description |
+|-------|--------|-------------|
+| [#29190](https://github.com/anomalyco/opencode/issues/29190) | Closed (not planned) | MCP remote connections silently die after idle periods — no `onclose`/`onerror` handling, no reconnection, no heartbeat |
+| [#26382](https://github.com/anomalyco/opencode/issues/26382) | Closed (completed) | Google Stitch remote MCP fails with "Failed to get tools" |
+| [#26260](https://github.com/anomalyco/opencode/issues/26260) | Closed (completed) | Stitch reference resolution failure |
+| [#25137](https://github.com/anomalyco/opencode/issues/25137) | Closed | Session not found permanently breaks tool calls (no auto-reconnect) |
+| [#30159](https://github.com/anomalyco/opencode/issues/30159) | Closed (completed) | Sidecar MCP state init hangs on concurrent remote connections |
+| [#32809](https://github.com/anomalyco/opencode/issues/32809) | **Open** | Session recovery does not trigger on HTTP 400 (only 404) |
+| [#29939](https://github.com/anomalyco/opencode/issues/29939) | **Open** | MCP servers spawn duplicate processes per session |
+
+### Relevant PR
+
+- **[PR #32088](https://github.com/anomalyco/opencode/pull/32088)** — Fix: Recover Expired MCP Sessions (merged Jun 13, 2026).
+  This patched the SDK to reinitialize a session after a POST returns 404, but **does not** handle SSE idle disconnection,
+  ambiguous network failures, or servers that return 400 for expired sessions.
+
+### Workarounds
+
+1. Use **local (stdio) MCP servers** instead of remote ones when possible.
+2. Keep sessions active (avoid long idle periods) to reduce the chance of SSE timeout.
+3. Monitor MCP status via `opencode mcp list` to detect dead connections.
+4. Restart OpenCode when you suspect the connection has died.
+5. Disable unused remote MCP servers to reduce the chance of conflicts.
+
+---
+
 ## Troubleshooting
 
 ### Plugin Not Capturing Knowledge
